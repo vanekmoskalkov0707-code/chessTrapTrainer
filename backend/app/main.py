@@ -44,3 +44,24 @@ async def validate_move(req: MoveRequest):
         "move_uci": move.uci(),
         "fen_after": board.fen(),
     }
+
+from sqlalchemy import select
+from app.db import AsyncSessionLocal
+from app.models import Trap
+from app.schemas import TrapOut
+
+
+@app.get("/traps", response_model=list[TrapOut])
+async def list_traps():
+    async with AsyncSessionLocal() as session:
+        result = await session.scalars(select(Trap).order_by(Trap.id))
+        return list(result.all())
+
+
+@app.get("/traps/{trap_id}", response_model=TrapOut)
+async def get_trap(trap_id: int):
+    async with AsyncSessionLocal() as session:
+        trap = await session.get(Trap, trap_id)
+        if not trap:
+            raise HTTPException(status_code=404, detail="trap not found")
+        return trap
