@@ -19,14 +19,18 @@ services:
       DATABASE_URL: postgresql+asyncpg://chess:chess@db:5432/traps
     depends_on:
       db:
-        condition: service_healthy   # backend ждёт, пока Postgres станет healthy[reference:3]
+        condition: service_healthy
     ports:
       - "8000:8000"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+    # <-- healthcheck отсюда удалён, используется тот, что в Dockerfile
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:80"
 
 volumes:
   pgdata:

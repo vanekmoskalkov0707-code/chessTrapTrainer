@@ -1,16 +1,25 @@
+import chess
+from datetime import datetime, timezone
+
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-import chess
+from sqlalchemy import select
 
-from app.db import check_db_connection
+from app.db import check_db_connection, AsyncSessionLocal
+from app.models import Trap, UserProgress
+from app.schemas import (
+    TrapOut,
+    TrapStartOut,
+    AttemptIn,
+    AttemptOut,
+    ProgressOut,
+)
+from app.services.trap_service import get_position_before_trap, check_attempt
 
 app = FastAPI(title="Chess Trap Trainer — Backend")
 
 
-class MoveRequest(BaseModel):
-    fen: str
-    move_san: str
-
+# ---------- health ----------
 
 @app.get("/healthz")
 async def healthz():
@@ -18,6 +27,13 @@ async def healthz():
     if not db_ok:
         raise HTTPException(status_code=503, detail="database is not reachable")
     return {"status": "ok", "database": "ok"}
+
+
+# ---------- validate-move (Этап 1) ----------
+
+class MoveRequest(BaseModel):
+    fen: str
+    move_san: str
 
 
 @app.post("/validate-move")
@@ -28,7 +44,6 @@ async def validate_move(req: MoveRequest):
         raise HTTPException(status_code=400, detail="invalid FEN")
 
     try:
-        # push_san проверяет и синтаксис, и легальность хода[reference:1]
         move = board.push_san(req.move_san)
     except (chess.InvalidMoveError, chess.IllegalMoveError) as e:
         return {
@@ -45,11 +60,8 @@ async def validate_move(req: MoveRequest):
         "fen_after": board.fen(),
     }
 
-from sqlalchemy import select
-from app.db import AsyncSessionLocal
-from app.models import Trap
-from app.schemas import TrapOut
 
+# ---------- traps CRUD (Этап 2) ----------
 
 @app.get("/traps", response_model=list[TrapOut])
 async def list_traps():
@@ -67,23 +79,7 @@ async def get_trap(trap_id: int):
         return trap
 
 
-import chess
-from datetime import datetime, timezone
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-from sqlalchemy import select
-
-from app.db import check_db_connection, AsyncSessionLocal
-from app.models import Trap, UserProgress
-from app.schemas import TrapOut, TrapStartOut, AttemptIn, AttemptOut, ProgressOut
-from app.services.trap_service import get_position_before_trap, check_attempt
-
-app = FastAPI(title="Chess Trap Trainer — Backend")
-
-
-# --- существующие эндпоинты /healthz, /validate-move, /traps, /traps/{id} ---
-# ... (не трогаем)
-
+# ---------- trainer (Этап 3) ----------
 
 @app.post("/traps/{trap_id}/start", response_model=TrapStartOut)
 async def start_trap(trap_id: int):
@@ -116,7 +112,6 @@ async def attempt_trap(trap_id: int, body: AttemptIn):
         if not result["legal"]:
             raise HTTPException(status_code=400, detail=result["error"])
 
-        # --- обновление прогресса, если передан session_id ---
         progress_data = {"attempts": 0, "successes": 0}
         if body.session_id:
             progress = await session.scalar(
@@ -168,4 +163,6 @@ async def get_progress(trap_id: int, session_id: str):
         )
         if not progress:
             return ProgressOut(attempts=0, successes=0)
-        return ProgressOut(attempts=progress.attempts, successes=progress.successes)
+        return ProgressOut(
+            attempts=progress.attempts, successes=progress.successes
+        )
