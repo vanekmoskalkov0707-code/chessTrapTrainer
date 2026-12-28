@@ -20,24 +20,18 @@
 | Оркестрация | Docker Compose |
 
 ## Архитектура
-┌─────────────┐ HTTP :3000 ┌──────────────────┐
-│ Браузер │ ─────────────────► │ frontend (nginx) │
-└─────────────┘ │ - статика React │
-│ - /api → backend│
-└────────┬─────────┘
-│ HTTP :8000
-▼
-┌──────────────────┐
-│ backend (FastAPI)│
-│ - python-chess │
-│ - бизнес-логика │
-└────────┬─────────┘
-│ asyncpg :5432
-▼
-┌──────────────────┐
-│ db (PostgreSQL) │
-└──────────────────┘
 
+```mermaid
+flowchart TB
+    Browser["Браузер"]
+    Frontend["frontend (nginx)<br/>статика React<br/>/api → backend"]
+    Backend["backend (FastAPI)<br/>python-chess<br/>бизнес-логика"]
+    DB["db (PostgreSQL)"]
+
+    Browser -->|"HTTP :3000"| Frontend
+    Frontend -->|"HTTP :8000"| Backend
+    Backend -->|"asyncpg :5432"| DB
+```
 
 - Браузер знает только о `:3000`. Все запросы к `/api/*` проксируются nginx на backend.
 - Postgres не публикует порт наружу — доступен только из внутренней сети compose.
@@ -50,29 +44,3 @@ git clone https://github.com/vanekmoskalkov0707-code/chessTrapTrainer.git
 cd chessTrapTrainer
 docker compose up --build -d
 docker compose exec backend python -m app.seed
-
-chessTrapTrainer/
-├── docker-compose.yml          # сервисы db + backend + frontend
-├── backend/
-│   ├── Dockerfile              # multi-stage сборка + healthcheck на python
-│   ├── entrypoint.sh           # alembic upgrade head → uvicorn
-│   ├── requirements.txt
-│   ├── alembic.ini
-│   ├── alembic/versions/       # миграции: 0001_traps, 0002_user_progress
-│   └── app/
-│       ├── main.py             # FastAPI + маршруты
-│       ├── db.py               # engine, AsyncSessionLocal, check_db_connection
-│       ├── models.py           # SQLAlchemy: Trap, UserProgress
-│       ├── schemas.py          # Pydantic-схемы запросов/ответов
-│       ├── seed.py             # 26 классических ловушек
-│       └── services/
-│           └── trap_service.py # логика проверки хода через python-chess
-└── frontend/
-    ├── Dockerfile              # multi-stage: node → nginx
-    ├── nginx.conf              # SPA-роутинг + /api → backend
-    ├── package.json
-    └── src/
-        ├── api.ts              # типизированный клиент к backend
-        ├── App.tsx             # список ловушек
-        └── components/
-            └── TrapTrainer.tsx # доска + обработка попыток
